@@ -55,13 +55,20 @@ Small enough to read end to end:
 
 This is the one piece of code in the repo that is subtle, and it is the fix for DM-55651. The proxy attaches the Jira bot account's credentials to the upstream request, so a path that resolves to some other host would hand those credentials away. `urllib.parse.urljoin` gives no containment on its own — it returns its second argument unchanged when that argument is absolute (`https://evil.example.org/`) or protocol-relative (`//evil.example.org/`).
 
-So the joined URL is parsed as an `httpx.URL` and checked against the base URL's `(scheme, host, port)` and path prefix, and **that same parsed object** is what gets sent upstream — validating with the parser that issues the request leaves no room for the two to disagree about which host a URL names. When you touch this function, keep that property: don't re-derive the request URL from the string after validating.
+So the joined URL is parsed as an `httpx2.URL` and checked against the base URL's `(scheme, host, port)` and path prefix, and **that same parsed object** is what gets sent upstream — validating with the parser that issues the request leaves no room for the two to disagree about which host a URL names. When you touch this function, keep that property: don't re-derive the request URL from the string after validating.
 
 `tests/handlers/external_test.py` covers the escape attempts. Add to it rather than trimming it.
 
 ## Testing
 
-pytest with `pytest-asyncio` in strict mode; `respx` mocks the upstream Jira responses and `asgi-lifespan` drives the app lifespan. Fixtures live in `tests/conftest.py`, shared constants in `tests/support/constants.py`.
+pytest with `pytest-asyncio` in strict mode; the `httpx2_mock` fixture from `pytest-httpx2` mocks the upstream Jira responses and `asgi-lifespan` drives the app lifespan. Fixtures live in `tests/conftest.py`, shared constants in `tests/support/constants.py`.
+
+The application and the test client use HTTPX2 (Safir's shared HTTP client is an `httpx2.AsyncClient`), but `httpx2_mock` is a `respx` router and `respx` still speaks HTTPX:
+
+- Use `httpx2_mock`, never `respx_mock` or a bare `respx.mock`. Those patch HTTPX only, so they do not intercept the application's requests, which would then go to the real network.
+- A mocked `return_value` must be an `httpx.Response`, which is why `httpx` and `respx` remain development dependencies.
+- `httpx2_mock` fails a test that registers a route it never calls. The tests that assert a route was *not* called carry `@pytest.mark.httpx2(assert_all_called=False)`.
+- `httpx` and `httpx2` classes are unrelated, and mypy does not flag a mix-up: an `except httpx.InvalidURL` that can never match an HTTPX2 error is not a type error, and `Depends()` returns `Any`, so the handler's `http_client` annotation is never checked against the client Safir provides. Keep `src/` on `httpx2` only.
 
 ## Releases
 

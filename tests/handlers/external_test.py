@@ -6,7 +6,8 @@ from base64 import b64encode
 
 import pytest
 import respx
-from httpx import AsyncClient, Response
+from httpx import Response
+from httpx2 import AsyncClient
 from pydantic import HttpUrl
 
 from jiradataproxy.config import config
@@ -21,10 +22,10 @@ def proxy_url(path: str) -> str:
 
 @pytest.mark.asyncio
 async def test_proxy_get(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """The proxy forwards a GET to the corresponding Jira URL."""
-    route = respx_mock.get(
+    route = httpx2_mock.get(
         f"{jira_base_url}rest/api/2/issue/DM-42460"
     ).respond(json={"key": "DM-42460"})
 
@@ -37,10 +38,10 @@ async def test_proxy_get(
 
 @pytest.mark.asyncio
 async def test_proxy_sends_basic_auth_and_accept_header(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """The proxy authenticates to Jira and asks for JSON."""
-    route = respx_mock.get(f"{jira_base_url}rest/api/2/myself").respond(
+    route = httpx2_mock.get(f"{jira_base_url}rest/api/2/myself").respond(
         json={"name": TEST_JIRA_USERNAME}
     )
 
@@ -57,7 +58,7 @@ async def test_proxy_sends_basic_auth_and_accept_header(
 @pytest.mark.asyncio
 async def test_proxy_normalizes_base_url_without_trailing_slash(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     jira_base_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -70,7 +71,7 @@ async def test_proxy_normalizes_base_url_without_trailing_slash(
     monkeypatch.setattr(
         config, "jira_base_url", HttpUrl("https://jira.example.org/jira")
     )
-    route = respx_mock.get(
+    route = httpx2_mock.get(
         "https://jira.example.org/jira/rest/api/2/issue/DM-42460"
     ).respond(json={"key": "DM-42460"})
 
@@ -82,10 +83,10 @@ async def test_proxy_normalizes_base_url_without_trailing_slash(
 
 @pytest.mark.asyncio
 async def test_proxy_passes_query_string(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """Query parameters are re-encoded and passed through to Jira."""
-    route = respx_mock.get(f"{jira_base_url}rest/api/2/search").respond(
+    route = httpx2_mock.get(f"{jira_base_url}rest/api/2/search").respond(
         json={"issues": []}
     )
 
@@ -102,7 +103,7 @@ async def test_proxy_passes_query_string(
 
 @pytest.mark.asyncio
 async def test_proxy_collapses_repeated_query_parameters(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """Repeated query parameters are collapsed to the last value.
 
@@ -110,7 +111,7 @@ async def test_proxy_collapses_repeated_query_parameters(
     builds a ``dict`` from the query parameters, so only the last value of a
     repeated parameter (such as Jira's ``fields``) reaches Jira.
     """
-    route = respx_mock.get(f"{jira_base_url}rest/api/2/search").respond(
+    route = httpx2_mock.get(f"{jira_base_url}rest/api/2/search").respond(
         json={"issues": []}
     )
 
@@ -125,10 +126,10 @@ async def test_proxy_collapses_repeated_query_parameters(
 
 @pytest.mark.asyncio
 async def test_proxy_filters_response_headers(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """Only the content type is forwarded from Jira's response."""
-    route = respx_mock.get(f"{jira_base_url}rest/api/2/issue/DM-42460").mock(
+    route = httpx2_mock.get(f"{jira_base_url}rest/api/2/issue/DM-42460").mock(
         return_value=Response(
             200,
             json={"key": "DM-42460"},
@@ -152,11 +153,11 @@ async def test_proxy_filters_response_headers(
 
 @pytest.mark.asyncio
 async def test_proxy_passes_error_status_and_body(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """A non-200 response from Jira is passed through unchanged."""
     body = {"errorMessages": ["Issue does not exist."], "errors": {}}
-    route = respx_mock.get(f"{jira_base_url}rest/api/2/issue/DM-0").respond(
+    route = httpx2_mock.get(f"{jira_base_url}rest/api/2/issue/DM-0").respond(
         404, json=body
     )
 
@@ -170,7 +171,7 @@ async def test_proxy_passes_error_status_and_body(
 
 @pytest.mark.asyncio
 async def test_proxy_follows_redirects(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """Redirects from Jira are followed and the final response returned.
 
@@ -181,13 +182,13 @@ async def test_proxy_follows_redirects(
     survive a same-origin hop, since that is how an authenticated Jira
     redirect is meant to work.
     """
-    redirect = respx_mock.get(
+    redirect = httpx2_mock.get(
         f"{jira_base_url}rest/api/2/issue/DM-42460"
     ).respond(
         302,
         headers={"Location": f"{jira_base_url}rest/api/2/issue/DM-42461"},
     )
-    target = respx_mock.get(
+    target = httpx2_mock.get(
         f"{jira_base_url}rest/api/2/issue/DM-42461"
     ).respond(json={"key": "DM-42461"})
 
@@ -202,19 +203,21 @@ async def test_proxy_follows_redirects(
 
 @pytest.mark.asyncio
 async def test_proxy_drops_credentials_on_cross_origin_redirect(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """Jira credentials do not follow a redirect to a different host.
 
     Following redirects (see ``test_proxy_follows_redirects``) is safe only
-    because httpx strips the ``Authorization`` header when a redirect crosses
+    because HTTPX2 strips the ``Authorization`` header when a redirect crosses
     origins. This pins that guarantee: were it to regress, a redirect away
     from Jira would hand the bot account's credentials to another host.
     """
-    redirect = respx_mock.get(f"{jira_base_url}secure/Dashboard.jspa").respond(
+    redirect = httpx2_mock.get(
+        f"{jira_base_url}secure/Dashboard.jspa"
+    ).respond(
         302, headers={"Location": "https://elsewhere.example.org/landing"}
     )
-    elsewhere = respx_mock.get(
+    elsewhere = httpx2_mock.get(
         "https://elsewhere.example.org/landing"
     ).respond(json={"ok": True})
 
@@ -227,9 +230,10 @@ async def test_proxy_drops_credentials_on_cross_origin_redirect(
     assert "Authorization" not in elsewhere.calls.last.request.headers
 
 
+@pytest.mark.httpx2(assert_all_called=False)
 @pytest.mark.asyncio
 async def test_proxy_refuses_absolute_url_path(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """An absolute URL in the proxied path does not redirect the request.
 
@@ -237,7 +241,7 @@ async def test_proxy_refuses_absolute_url_path(
     an absolute URL, so without a check of its own the proxy would send the
     Jira bot account's credentials to whatever host the caller named.
     """
-    evil = respx_mock.get("https://evil.example.org/steal").respond(json={})
+    evil = httpx2_mock.get("https://evil.example.org/steal").respond(json={})
 
     response = await client.get(proxy_url("https://evil.example.org/steal"))
 
@@ -245,16 +249,17 @@ async def test_proxy_refuses_absolute_url_path(
     assert evil.call_count == 0
 
 
+@pytest.mark.httpx2(assert_all_called=False)
 @pytest.mark.asyncio
 async def test_proxy_refuses_protocol_relative_path(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """A protocol-relative path does not redirect the request.
 
     ``urljoin`` also passes ``//host/path`` through unchanged, inheriting the
     base URL's scheme.
     """
-    evil = respx_mock.get("https://evil.example.org/steal").respond(json={})
+    evil = httpx2_mock.get("https://evil.example.org/steal").respond(json={})
 
     response = await client.get(proxy_url("//evil.example.org/steal"))
 
@@ -262,9 +267,10 @@ async def test_proxy_refuses_protocol_relative_path(
     assert evil.call_count == 0
 
 
+@pytest.mark.httpx2(assert_all_called=False)
 @pytest.mark.asyncio
 async def test_proxy_refuses_percent_encoded_absolute_url_path(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """Percent-encoding the separator does not slip an absolute URL through.
 
@@ -274,7 +280,7 @@ async def test_proxy_refuses_percent_encoded_absolute_url_path(
     only once Starlette has parsed the path. The application cannot delegate
     this check to its ingress.
     """
-    evil = respx_mock.get("https://evil.example.org/steal").respond(json={})
+    evil = httpx2_mock.get("https://evil.example.org/steal").respond(json={})
 
     response = await client.get(
         proxy_url("https:%2F%2Fevil.example.org/steal")
@@ -284,9 +290,10 @@ async def test_proxy_refuses_percent_encoded_absolute_url_path(
     assert evil.call_count == 0
 
 
+@pytest.mark.httpx2(assert_all_called=False)
 @pytest.mark.asyncio
 async def test_proxy_refuses_authority_with_userinfo(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """The Jira host appearing as userinfo does not make a URL acceptable.
 
@@ -294,7 +301,7 @@ async def test_proxy_refuses_authority_with_userinfo(
     as its host, and the check has to agree with the HTTP client about that
     rather than pattern-matching on the URL text.
     """
-    evil = respx_mock.get("https://evil.example.org/").respond(json={})
+    evil = httpx2_mock.get("https://evil.example.org/").respond(json={})
 
     response = await client.get(
         proxy_url("https://jira.example.org@evil.example.org/")
@@ -304,16 +311,17 @@ async def test_proxy_refuses_authority_with_userinfo(
     assert evil.call_count == 0
 
 
+@pytest.mark.httpx2(assert_all_called=False)
 @pytest.mark.asyncio
 async def test_proxy_refuses_scheme_change(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """The same host over a different scheme is refused.
 
     Downgrading to ``http`` would put the basic auth credentials on the wire
     in the clear.
     """
-    insecure = respx_mock.get(
+    insecure = httpx2_mock.get(
         "http://jira.example.org/rest/api/2/myself"
     ).respond(json={})
 
@@ -327,7 +335,7 @@ async def test_proxy_refuses_scheme_change(
 
 @pytest.mark.asyncio
 async def test_proxy_refuses_unparseable_path(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """A path that cannot be parsed as a URL is refused rather than raised.
 
@@ -340,9 +348,27 @@ async def test_proxy_refuses_unparseable_path(
 
 
 @pytest.mark.asyncio
+async def test_proxy_refuses_path_rejected_by_http_client(
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
+) -> None:
+    """A path that only the HTTP client rejects is refused, not raised.
+
+    ``urljoin`` accepts a control character in the path, but HTTPX2 raises
+    ``httpx2.InvalidURL`` when parsing the result, which would otherwise
+    surface as a 500. Starlette percent-decodes the path before the handler
+    sees it, so ``%01`` arrives as the control character itself.
+    """
+    response = await client.get(proxy_url("rest/api%01/2/myself"))
+
+    assert response.status_code == 404
+    assert httpx2_mock.calls.call_count == 0
+
+
+@pytest.mark.httpx2(assert_all_called=False)
+@pytest.mark.asyncio
 async def test_proxy_refuses_path_escaping_base_url_path(
     client: AsyncClient,
-    respx_mock: respx.Router,
+    httpx2_mock: respx.Router,
     jira_base_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -356,7 +382,7 @@ async def test_proxy_refuses_path_escaping_base_url_path(
     monkeypatch.setattr(
         config, "jira_base_url", HttpUrl("https://jira.example.org/jira/")
     )
-    outside = respx_mock.get(
+    outside = httpx2_mock.get(
         "https://jira.example.org/secure/Dashboard.jspa"
     ).respond(json={})
 
@@ -368,10 +394,10 @@ async def test_proxy_refuses_path_escaping_base_url_path(
 
 @pytest.mark.asyncio
 async def test_proxy_passes_non_json_body(
-    client: AsyncClient, respx_mock: respx.Router, jira_base_url: str
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
 ) -> None:
     """Jira responses that are not JSON are passed through as text."""
-    route = respx_mock.get(f"{jira_base_url}secure/Dashboard.jspa").respond(
+    route = httpx2_mock.get(f"{jira_base_url}secure/Dashboard.jspa").respond(
         200, html="<html><body>Dashboard</body></html>"
     )
 

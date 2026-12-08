@@ -28,7 +28,8 @@ dependencies = [
     "uvicorn[standard]",
 
     # Other dependencies.
-    "safir>=15.1.1",
+    "httpx2",
+    "safir>=16.0.0",
     "pydantic>=2.13",
     "pydantic_settings",
 ]
@@ -38,10 +39,11 @@ dynamic = ["version"]
 dev = [
     "asgi-lifespan",
     "coverage[toml]",
-    "httpx",
+    "httpx",  # respx mocks must still return httpx.Response
     "pytest",
     "pytest-asyncio",
     "pytest-cov",
+    "pytest-httpx2",
     "respx",
     "uv",
 ]
@@ -117,6 +119,9 @@ warn_untyped_fields = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "strict"
+markers = [
+    "httpx2: implemented by pytest-httpx2 but not registered correctly"
+]
 # The python_files setting is not for test detection (pytest will pick up any
 # test files named *_test.py without this setting) but to enable special
 # assert processing in any non-test supporting files under tests.  We
