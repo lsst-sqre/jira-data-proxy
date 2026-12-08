@@ -3,7 +3,7 @@
 from urllib.parse import urlencode, urljoin
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from httpx import URL, AsyncClient, InvalidURL
+from httpx2 import URL, AsyncClient, InvalidURL
 from safir.dependencies.http_client import http_client_dependency
 from safir.dependencies.logger import logger_dependency
 from structlog.stdlib import BoundLogger
@@ -27,7 +27,7 @@ def resolve_jira_url(path: str) -> URL | None:
 
     Returns
     -------
-    httpx.URL or None
+    httpx2.URL or None
         The upstream URL to request, or `None` if `path` does not resolve to
         a URL at or below the configured Jira base URL.
 
@@ -42,7 +42,7 @@ def resolve_jira_url(path: str) -> URL | None:
     hand those credentials to any host the caller cares to name.
 
     The joined URL is therefore parsed and checked against the base URL, and
-    the parsed `httpx.URL` is what the caller sends upstream. Validating with
+    the parsed `httpx2.URL` is what the caller sends upstream. Validating with
     the same parser that ultimately issues the request leaves no room for the
     two to disagree about which host a URL names.
     """
@@ -55,15 +55,17 @@ def resolve_jira_url(path: str) -> URL | None:
         base_url_str += "/"
     base_url = URL(base_url_str)
 
-    # Both urljoin and httpx reject some syntactically invalid URLs, and a
-    # caller can provoke either. Treat an unparseable result the same as one
-    # that points somewhere else.
+    # Both urljoin and HTTPX2 reject some syntactically invalid URLs, and a
+    # caller can provoke either. HTTPX2 also decodes an internationalized
+    # host name only when the host is read, not when the URL is parsed, and
+    # raises a ValueError subclass for a host name that it cannot decode.
+    # Treat an unparseable result the same as one that points somewhere else.
     try:
         url = URL(urljoin(base_url_str, path, allow_fragments=False))
+        origin = (url.scheme, url.host, url.port)
     except InvalidURL, ValueError:
         return None
 
-    origin = (url.scheme, url.host, url.port)
     if origin != (base_url.scheme, base_url.host, base_url.port):
         return None
 

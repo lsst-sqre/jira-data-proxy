@@ -8,7 +8,7 @@ import pytest
 import pytest_asyncio
 from asgi_lifespan import LifespanManager
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 from pydantic import HttpUrl, SecretStr
 
 from jiradataproxy import main
@@ -35,7 +35,7 @@ async def app() -> AsyncIterator[FastAPI]:
 
 @pytest_asyncio.fixture
 async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
-    """Return an ``httpx.AsyncClient`` configured to talk to the test app."""
+    """Return an ``httpx2.AsyncClient`` configured to talk to the test app."""
     transport = ASGITransport(app=app)
     async with AsyncClient(
         transport=transport, base_url=TEST_BASE_URL
