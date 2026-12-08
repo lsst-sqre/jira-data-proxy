@@ -366,6 +366,31 @@ async def test_proxy_refuses_path_rejected_by_http_client(
 
 @pytest.mark.httpx2(assert_all_called=False)
 @pytest.mark.asyncio
+async def test_proxy_refuses_undecodable_host(
+    client: AsyncClient, httpx2_mock: respx.Router, jira_base_url: str
+) -> None:
+    """A host name that cannot be decoded is refused, not raised.
+
+    HTTPX2 parses a URL without decoding an internationalized host name, and
+    decodes it only when the host is read. For a host name with an ``xn--``
+    label and another label that is not valid in a host name, reading the
+    host raises a ``ValueError`` subclass rather than ``httpx2.InvalidURL``,
+    which would otherwise surface as a 500.
+    """
+    evil = httpx2_mock.get(
+        "https://not_valid.xn--mller-kva.example.org/steal"
+    ).respond(json={})
+
+    response = await client.get(
+        proxy_url("https://not_valid.xn--mller-kva.example.org/steal")
+    )
+
+    assert response.status_code == 404
+    assert evil.call_count == 0
+
+
+@pytest.mark.httpx2(assert_all_called=False)
+@pytest.mark.asyncio
 async def test_proxy_refuses_path_escaping_base_url_path(
     client: AsyncClient,
     httpx2_mock: respx.Router,
