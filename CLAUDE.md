@@ -74,7 +74,7 @@ The application and the test client use HTTPX2 (Safir's shared HTTP client is an
 
 scriv changelog fragments in `changelog.d/`, collected into `CHANGELOG.md`, then a GitHub release; tagging triggers the Docker build and push to GHCR in `ci.yaml`. Deployment is a version bump in the Phalanx `jira-data-proxy` application.
 
-Release tags are `X.Y.Z` with no `v` prefix. A tag ruleset and immutable releases protect them: once a version tag exists it cannot be moved, re-pushed or deleted, and a published release cannot be edited. The remedy for a tag or release made in error is the next version.
+Release tags are `X.Y.Z` with no `v` prefix. A tag ruleset and immutable releases protect them: once a version tag exists it cannot be moved, re-pushed or deleted, and the assets of a published release cannot be changed (its title and notes stay editable). The remedy for a tag or release made in error is the next version.
 
 Write a changelog fragment for user-visible changes. Internal developer tooling (task runner, linting, lockfile mechanics) does not get one.
 
