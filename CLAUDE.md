@@ -16,7 +16,7 @@ Deployed with Phalanx as the `jira-data-proxy` application.
 make init          # uv sync --frozen --all-groups; uv run prek install
 make run           # dev server with auto-reload (nox -s run)
 make update        # update-deps, then init
-make update-deps   # uv lock --upgrade, prek autoupdate, ./scripts/update-uv-version.sh
+make update-deps   # uv lock --upgrade, prek autoupdate --freeze (see below), ./scripts/update-uv-version.sh
 ```
 
 Everything else goes through nox, always invoked via the `nox` dependency group:
@@ -33,6 +33,10 @@ uv run --only-group=nox nox -s test -- tests/handlers/external_test.py
 CI runs `nox -s lint` and `nox -s typing test-coverage`. Periodic CI adds `make update-deps` first, to catch breakage from new dependency releases.
 
 **Linting is prek, not pre-commit.** `prek` is a Rust reimplementation that reads the same `.pre-commit-config.yaml`; don't reintroduce `pre-commit` or `pre-commit-uv`.
+
+**The hooks are pinned to commits.** Each hook repository in `.pre-commit-config.yaml` has `rev: <commit SHA>  # frozen: <tag>`, because a tag can be moved. Update the pins with `make update-deps`, which runs `prek autoupdate --freeze --cooldown-days 7` with the `--exclude-tag` patterns in `PREK_EXCLUDE_TAGS` in the `Makefile`: it moves each hook to its newest tag that is at least seven days old, skips pre-release tags, and updates the commit and the comment together. **Never run a plain `prek autoupdate`**, which puts tags back and takes pre-releases. The pin covers the hook repository only: a pinned hook still installs its tool (ruff, uv) from PyPI.
+
+**Dependency updates.** Dependabot opens monthly grouped pull requests for the GitHub Actions, the Docker base image and `pre-commit` (the hook pins, where it updates the commit and the `# frozen:` comment together). Each of these version updates waits seven days before it takes a release; Dependabot security updates don't wait. There is no Dependabot version update for the Python dependencies: `uv.lock` moves with `make update-deps`, where `uv lock --upgrade` takes the newest releases without the seven-day wait. After `make update-deps` or a Dependabot `pre-commit` update, the `uv-lock` hook can therefore be at a different uv release than `uv.lock`, `UV_VERSION` in the workflows and the uv image in the `Dockerfile`. The hook installs its own uv, and nothing compares the versions.
 
 ## Configuration and the JIRA_* env vars
 
