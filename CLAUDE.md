@@ -36,7 +36,37 @@ CI runs `nox -s lint` and `nox -s typing test-coverage`. Periodic CI adds `make 
 
 **The hooks are pinned to commits.** Each hook repository in `.pre-commit-config.yaml` has `rev: <commit SHA>  # frozen: <tag>`, because a tag can be moved. Update the pins with `make update-deps`, which runs `prek autoupdate --freeze --cooldown-days 7` with the `--exclude-tag` patterns in `PREK_EXCLUDE_TAGS` in the `Makefile`: it moves each hook to its newest tag that is at least seven days old, skips pre-release tags, and updates the commit and the comment together. **Never run a plain `prek autoupdate`**, which puts tags back and takes pre-releases. The pin covers the hook repository only: a pinned hook still installs its tool (ruff, uv) from PyPI.
 
-**`make update-deps` waits seven days.** It moves every package in `uv.lock`, every hook and uv itself (`UV_VERSION` in the workflows and the uv image in the `Dockerfile`, set by `scripts/update-uv-version.sh`) to the newest release that is at least seven days old. This is the same wait as the Dependabot cooldown. The packages that Rubin publishes are exempt, because we release them ourselves and want a new release right away: they are listed in `UV_COOLDOWN_EXEMPT` in the `Makefile` (`safir` and `safir-logging`), and the target takes their newest release. To exempt another package, add its name to that variable. The wait has one limit: a locked release that is less than seven days old and not exempt, such as one that a Dependabot security update has just locked, moves back to an older release when the target runs. Run `uv lock --upgrade-package <name>` after the target to take that release again. The target runs `uv lock` twice on purpose: the first run records the cutoff in `uv.lock`, which makes `uv lock --check` and `uv sync --locked` fail, and the second run removes the record and keeps the versions. Don't set `exclude-newer` under `[tool.uv]` in `pyproject.toml`: it would also apply to Dependabot's uv runs and to every `uv sync`.
+**`make update-deps` waits seven days.** It moves every package in `uv.lock`, every hook and uv itself (`UV_VERSION` in the workflows and the uv image in the `Dockerfile`, set by `scripts/update-uv-version.sh`) to the newest release that is at least seven days old. This is the same wait as the Dependabot cooldown. The packages that Rubin publishes are exempt, because we release them ourselves and want a new release right away: they are listed in `UV_COOLDOWN_EXEMPT` in the `Makefile` (`safir` and `safir-logging`), and the target takes their newest release. To exempt another package that Rubin publishes, add its name to that variable. The target runs `uv lock` twice on purpose: the first run records the cutoff in `uv.lock`, which makes `uv lock --check` and `uv sync --locked` fail, and the second run removes the record and keeps the versions. Don't set `exclude-newer` under `[tool.uv]` in `pyproject.toml`: it would also apply to Dependabot's uv runs and to every `uv sync`.
+
+**When the wait blocks a release you need.** `make update-deps` cannot take a release that is less than seven days old unless the package is exempt. You see that in two ways:
+
+- `pyproject.toml` requires such a release, because you or a Dependabot security update raised a requirement. `make update-deps` stops at the first `uv lock` with "No solution found", and the scheduled Periodic CI workflow, which runs the target, fails the same way until the release is seven days old.
+- `uv.lock` holds such a release and `pyproject.toml` does not require it, for example after a Dependabot security update of a package that only the lock names. `make update-deps` moves the package back to an older release. `uv lock --upgrade-package <name>` after the target takes the newest release of that package, but only until the next run of the target.
+
+To keep the release, exempt the package for now and pin it, in one commit:
+
+1. In the `Makefile`, below the `UV_COOLDOWN_EXEMPT =` line:
+
+   ```make
+   # Temporary: example-package 1.2.3 (released 2027-01-05).
+   # Remove with its constraint in pyproject.toml after 2027-01-12:
+   # https://github.com/lsst-sqre/jira-data-proxy/issues/<number>
+   UV_COOLDOWN_EXEMPT += example-package
+   ```
+
+2. In `pyproject.toml`, add a `[tool.uv]` table, which the file does not have yet:
+
+   ```toml
+   [tool.uv]
+   # Temporary: see UV_COOLDOWN_EXEMPT in the Makefile.
+   constraint-dependencies = ["example-package==1.2.3"]
+   ```
+
+   The pin is needed. An exempt package gets its newest release with no wait, so without the pin a later `make update-deps` could take a release that is newer than the one you checked.
+
+3. Open an issue to remove both, and link it in the `Makefile` comment.
+
+When the release is seven days old, delete the `+=` line with its comment and the constraint (the whole `[tool.uv]` table if nothing else is in it), and run `make update-deps`.
 
 **Dependency updates.** Dependabot opens monthly grouped pull requests for the GitHub Actions, the Docker base image, `uv` (the dependencies that `pyproject.toml` names, which it updates together with `uv.lock`) and `pre-commit` (the hook pins, where it updates the commit and the `# frozen:` comment together). Each of these version updates waits seven days before it takes a release; Dependabot security updates don't wait. The `uv` updates don't cover a package that is only in `uv.lock` and not named in `pyproject.toml`: it moves with `make update-deps` or with a security update. `UV_VERSION` in the workflows and the uv image in the `Dockerfile` move only with `make update-deps`. A Dependabot pull request can raise the `uv` pin in `uv.lock`, or the `uv-lock` hook, past them. Nothing compares these versions, and the next `make update-deps` sets all of them to uv releases that are past the wait.
 
